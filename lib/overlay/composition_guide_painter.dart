@@ -1,23 +1,42 @@
 // lib/overlay/composition_guide_painter.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/guide_template.dart';
 
 class CompositionGuidePainter extends CustomPainter {
   final GuideTemplate template;
   final Color color;
+  final double opacity;
+  final bool showThirdsGrid;
 
   CompositionGuidePainter({
     required this.template,
     required this.color,
+    this.opacity = 0.9,
+    this.showThirdsGrid = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    final safeOpacity = opacity.clamp(0.15, 1.0);
     final paint = Paint()
-      ..color = color
+      ..color = color.withValues(alpha: safeOpacity)
       ..strokeWidth = 2.6
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
+
+    // Optional Rule-of-Thirds grid overlay (skip if current template already is one)
+    if (showThirdsGrid && template.id != 'rule_of_thirds') {
+      final gridPaint = Paint()
+        ..color = Colors.white.withValues(alpha: safeOpacity * 0.28)
+        ..strokeWidth = 1.2
+        ..style = PaintingStyle.stroke;
+      for (int i = 1; i <= 2; i++) {
+        final x = size.width * (i / 3);
+        final y = size.height * (i / 3);
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      }
+    }
 
     for (final shape in template.shapes) {
       switch (shape.type) {
@@ -179,7 +198,7 @@ class CompositionGuidePainter extends CustomPainter {
   // Subtle upward converging perspective lines for low-angle shots
   void _drawLowAnglePerspective(Canvas canvas, Size size, Paint paint) {
     final subtlePaint = Paint()
-      ..color = paint.color.withValues(alpha: 0.45)
+      ..color = paint.color.withValues(alpha: paint.color.a * 0.45)
       ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
@@ -229,6 +248,8 @@ class CompositionGuidePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CompositionGuidePainter oldDelegate) {
     return oldDelegate.template.id != template.id ||
-        oldDelegate.color != color;
+        oldDelegate.color != color ||
+        oldDelegate.opacity != opacity ||
+        oldDelegate.showThirdsGrid != showThirdsGrid;
   }
 }
