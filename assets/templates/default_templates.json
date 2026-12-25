@@ -49,5 +49,45 @@
     "shapes": [
       { "type": "grid_thirds" }
     ]
+  },
+  {
+    "id": "symmetry",
+    "name": "Symmetry",
+    "category": "landscape",
+    "description": "Align vertical or horizontal axes to mirror the scene",
+    "shapes": [
+      { "type": "symmetry_axes" }
+    ]
+  },
+  {
+    "id": "diagonal",
+    "name": "Diagonal",
+    "category": "landscape",
+    "description": "Use leading lines along the diagonals to add depth",
+    "shapes": [
+      { "type": "diagonals" }
+    ]
+  },
+  {
+    "id": "low_angle",
+    "name": "Low Angle",
+    "category": "portrait",
+    "description": "Tilt camera up; feet at 86% baseline for taller proportions",
+    "shapes": [
+      { "type": "low_angle_perspective" },
+      {
+        "type": "full_body",
+        "cx": 0.5,
+        "cy": 0.55,
+        "scale": 0.85
+      },
+      {
+        "type": "line",
+        "x1": 0.12,
+        "y1": 0.86,
+        "x2": 0.88,
+        "y2": 0.86
+      }
+    ]
   }
 ]

@@ -55,13 +55,21 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
     });
   }
 
+  bool _isPortraitTemplate(GuideTemplate template) {
+    return template.category == 'portrait';
+  }
+
   void _recalculateScore() {
     if (_templates.isEmpty) return;
     final template = _templates[_selectedIndex];
+    if (!_isPortraitTemplate(template)) {
+      _matchScore = 0.0;
+      return;
+    }
 
-    // Build a simulated DetectedPose relative to the draggable subject position.
-    // On a real device, this comes directly from Google ML Kit Pose Detection.
-    final simulatedPose = template.id == 'full_body'
+    final isFullStyle =
+        template.id == 'full_body' || template.id == 'low_angle';
+    final simulatedPose = isFullStyle
         ? DetectedPose(
             nose: PosePoint(x: _subjectX, y: _subjectY - 0.18),
             leftShoulder:
@@ -79,8 +87,11 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
                 PosePoint(x: _subjectX + 0.12, y: _subjectY + 0.06),
           );
 
+    // Map low_angle to full_body scoring for now
+    final scoringId =
+        template.id == 'low_angle' ? 'full_body' : template.id;
     final rawScore = PoseMatcher.calculateScore(
-      templateId: template.id,
+      templateId: scoringId,
       pose: simulatedPose,
     );
     _matchScore = PoseMatcher.smoothScore(_matchScore, rawScore, alpha: 0.45);
@@ -92,9 +103,9 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
     return const Color(0xFFFF5252); // Red: misaligned
   }
 
-  String _getStatusText(double score, String templateId) {
-    if (templateId == 'rule_of_thirds') {
-      return 'Landscape Mode · Place subject on intersections';
+  String _getStatusText(double score, GuideTemplate template) {
+    if (!_isPortraitTemplate(template)) {
+      return '${template.name} Guide Active';
     }
     final pct = (score * 100).round();
     if (score >= 0.8) return 'Aligned ($pct%) · Ready to shoot';
@@ -111,9 +122,9 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
     }
 
     final current = _templates[_selectedIndex];
-    final guideColor = current.id == 'rule_of_thirds'
-        ? Colors.white70
-        : _getGuideColor(_matchScore);
+    final isPortrait = _isPortraitTemplate(current);
+    final guideColor =
+        isPortrait ? _getGuideColor(_matchScore) : Colors.white70;
 
     return Scaffold(
       body: LayoutBuilder(
@@ -135,8 +146,8 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
                 ),
               ),
 
-              // 2. Draggable mock subject (for testing PoseMatcher without a camera)
-              if (current.id != 'rule_of_thirds')
+              // 2. Draggable mock subject (for portrait pose templates)
+              if (isPortrait)
                 Positioned(
                   left: _subjectX * width - 28,
                   top: _subjectY * height - 28,
@@ -198,7 +209,7 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
-                            _getStatusText(_matchScore, current.id),
+                            _getStatusText(_matchScore, current),
                             style: TextStyle(
                               color: guideColor,
                               fontWeight: FontWeight.bold,
@@ -218,7 +229,7 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
                 ),
               ),
 
-              // 5. Bottom controls (slider removed; auto-scored by PoseMatcher)
+              // 5. Bottom controls
               Align(
                 alignment: Alignment.bottomCenter,
                 child: Container(
@@ -236,33 +247,39 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Template selector chips
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.generate(_templates.length, (idx) {
-                          final t = _templates[idx];
-                          final selected = idx == _selectedIndex;
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: ChoiceChip(
-                              label: Text(t.name),
-                              selected: selected,
-                              onSelected: (_) {
-                                setState(() {
-                                  _selectedIndex = idx;
-                                  _recalculateScore();
-                                });
-                              },
-                              selectedColor: guideColor.withValues(alpha: 0.35),
-                              labelStyle: TextStyle(
-                                color: selected ? Colors.white : Colors.white70,
-                                fontWeight: selected
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
+                      // Horizontally scrollable template selector chips
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: List.generate(_templates.length, (idx) {
+                            final t = _templates[idx];
+                            final selected = idx == _selectedIndex;
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
+                              child: ChoiceChip(
+                                label: Text(t.name),
+                                selected: selected,
+                                onSelected: (_) {
+                                  setState(() {
+                                    _selectedIndex = idx;
+                                    _recalculateScore();
+                                  });
+                                },
+                                selectedColor:
+                                    guideColor.withValues(alpha: 0.35),
+                                labelStyle: TextStyle(
+                                  color:
+                                      selected ? Colors.white : Colors.white70,
+                                  fontWeight: selected
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                ),
                               ),
-                            ),
-                          );
-                        }),
+                            );
+                          }),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       // Shutter button
@@ -271,8 +288,8 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                current.id == 'rule_of_thirds'
-                                    ? 'Landscape photo captured.'
+                                !isPortrait
+                                    ? '${current.name} photo captured.'
                                     : _matchScore >= 0.8
                                         ? 'Great framing (${(_matchScore * 100).round()}%)! Photo captured.'
                                         : 'Captured manually (${(_matchScore * 100).round()}% match).',

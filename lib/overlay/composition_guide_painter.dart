@@ -1,3 +1,4 @@
+// lib/overlay/composition_guide_painter.dart
 import 'package:flutter/material.dart';
 import '../models/guide_template.dart';
 
@@ -55,6 +56,18 @@ class CompositionGuidePainter extends CustomPainter {
             _drawDashedLine(
                 canvas, Offset(0, y), Offset(size.width, y), paint);
           }
+          break;
+
+        case 'symmetry_axes':
+          _drawSymmetryAxes(canvas, size, paint);
+          break;
+
+        case 'diagonals':
+          _drawDiagonals(canvas, size, paint);
+          break;
+
+        case 'low_angle_perspective':
+          _drawLowAnglePerspective(canvas, size, paint);
           break;
       }
     }
@@ -123,6 +136,73 @@ class CompositionGuidePainter extends CustomPainter {
       ..quadraticBezierTo(cx, top + h * 0.52, cx + w * 0.32, top + h * 0.48);
 
     _drawDashedPath(canvas, bodyPath, paint);
+  }
+
+  // Center vertical and horizontal symmetry axes with a subtle center ring
+  void _drawSymmetryAxes(Canvas canvas, Size size, Paint paint) {
+    final cx = size.width * 0.5;
+    final cy = size.height * 0.5;
+
+    _drawDashedLine(canvas, Offset(cx, 0), Offset(cx, size.height), paint);
+    _drawDashedLine(canvas, Offset(0, cy), Offset(size.width, cy), paint);
+
+    final centerRing = Rect.fromCenter(
+      center: Offset(cx, cy),
+      width: 28,
+      height: 28,
+    );
+    _drawDashedPath(
+      canvas,
+      Path()..addOval(centerRing),
+      paint,
+      dashWidth: 5,
+      dashSpace: 5,
+    );
+  }
+
+  // Full-frame diagonal leading lines
+  void _drawDiagonals(Canvas canvas, Size size, Paint paint) {
+    _drawDashedLine(
+      canvas,
+      Offset.zero,
+      Offset(size.width, size.height),
+      paint,
+    );
+    _drawDashedLine(
+      canvas,
+      Offset(size.width, 0),
+      Offset(0, size.height),
+      paint,
+    );
+  }
+
+  // Subtle upward converging perspective lines for low-angle shots
+  void _drawLowAnglePerspective(Canvas canvas, Size size, Paint paint) {
+    final subtlePaint = Paint()
+      ..color = paint.color.withValues(alpha: 0.45)
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    final vanishTopLeft = Offset(size.width * 0.32, size.height * 0.14);
+    final vanishTopRight = Offset(size.width * 0.68, size.height * 0.14);
+
+    _drawDashedLine(
+      canvas,
+      Offset(size.width * 0.08, size.height * 0.86),
+      vanishTopLeft,
+      subtlePaint,
+      dashWidth: 8,
+      dashSpace: 8,
+    );
+    _drawDashedLine(
+      canvas,
+      Offset(size.width * 0.92, size.height * 0.86),
+      vanishTopRight,
+      subtlePaint,
+      dashWidth: 8,
+      dashSpace: 8,
+    );
   }
 
   void _drawDashedPath(Canvas canvas, Path path, Paint paint,
