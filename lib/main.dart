@@ -1,6 +1,8 @@
+// lib/main.dart
 import 'package:flutter/material.dart';
 import 'models/guide_template.dart';
 import 'overlay/composition_guide_painter.dart';
+import 'pose/pose_matcher.dart';
 
 void main() {
   runApp(const FramgoApp());
@@ -32,7 +34,11 @@ class CameraGuidePage extends StatefulWidget {
 class _CameraGuidePageState extends State<CameraGuidePage> {
   List<GuideTemplate> _templates = [];
   int _selectedIndex = 0;
-  double _matchScore = 0.45; // Simulated alignment score (0.0 - 1.0)
+
+  // Normalized draggable subject center (simulating ML Kit live subject position)
+  double _subjectX = 0.25;
+  double _subjectY = 0.42;
+  double _matchScore = 0.0;
 
   @override
   void initState() {
@@ -45,7 +51,39 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
     if (!mounted) return;
     setState(() {
       _templates = loaded;
+      _recalculateScore();
     });
+  }
+
+  void _recalculateScore() {
+    if (_templates.isEmpty) return;
+    final template = _templates[_selectedIndex];
+
+    // Build a simulated DetectedPose relative to the draggable subject position.
+    // On a real device, this comes directly from Google ML Kit Pose Detection.
+    final simulatedPose = template.id == 'full_body'
+        ? DetectedPose(
+            nose: PosePoint(x: _subjectX, y: _subjectY - 0.18),
+            leftShoulder:
+                PosePoint(x: _subjectX - 0.07, y: _subjectY - 0.08),
+            rightShoulder:
+                PosePoint(x: _subjectX + 0.07, y: _subjectY - 0.08),
+            leftAnkle: PosePoint(x: _subjectX - 0.05, y: _subjectY + 0.34),
+            rightAnkle: PosePoint(x: _subjectX + 0.05, y: _subjectY + 0.34),
+          )
+        : DetectedPose(
+            nose: PosePoint(x: _subjectX, y: _subjectY - 0.09),
+            leftShoulder:
+                PosePoint(x: _subjectX - 0.12, y: _subjectY + 0.06),
+            rightShoulder:
+                PosePoint(x: _subjectX + 0.12, y: _subjectY + 0.06),
+          );
+
+    final rawScore = PoseMatcher.calculateScore(
+      templateId: template.id,
+      pose: simulatedPose,
+    );
+    _matchScore = PoseMatcher.smoothScore(_matchScore, rawScore, alpha: 0.45);
   }
 
   Color _getGuideColor(double score) {
@@ -54,11 +92,14 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
     return const Color(0xFFFF5252); // Red: misaligned
   }
 
-  String _getStatusText(double score) {
+  String _getStatusText(double score, String templateId) {
+    if (templateId == 'rule_of_thirds') {
+      return 'Landscape Mode · Place subject on intersections';
+    }
     final pct = (score * 100).round();
     if (score >= 0.8) return 'Aligned ($pct%) · Ready to shoot';
     if (score >= 0.55) return 'Almost there ($pct%) · Adjust slightly';
-    return 'Misaligned ($pct%) · Reposition';
+    return 'Misaligned ($pct%) · Drag subject into guide';
   }
 
   @override
@@ -70,169 +111,202 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
     }
 
     final current = _templates[_selectedIndex];
-    final guideColor = _getGuideColor(_matchScore);
+    final guideColor = current.id == 'rule_of_thirds'
+        ? Colors.white70
+        : _getGuideColor(_matchScore);
 
     return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Background: simulated camera preview
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF1F2937), Color(0xFF111827)],
-              ),
-            ),
-          ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final height = constraints.maxHeight;
 
-          // Middle layer: dashed composition guide overlay
-          IgnorePointer(
-            child: CustomPaint(
-              painter: CompositionGuidePainter(
-                template: current,
-                color: guideColor,
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. Background: simulated camera preview
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF1F2937), Color(0xFF111827)],
+                  ),
+                ),
               ),
-            ),
-          ),
 
-          // Top bar: alignment status and template description
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
+              // 2. Draggable mock subject (for testing PoseMatcher without a camera)
+              if (current.id != 'rule_of_thirds')
+                Positioned(
+                  left: _subjectX * width - 28,
+                  top: _subjectY * height - 28,
+                  child: GestureDetector(
+                    onPanUpdate: (details) {
+                      setState(() {
+                        _subjectX = ((_subjectX * width + details.delta.dx) /
+                                width)
+                            .clamp(0.1, 0.9);
+                        _subjectY = ((_subjectY * height + details.delta.dy) /
+                                height)
+                            .clamp(0.15, 0.8);
+                        _recalculateScore();
+                      });
+                    },
+                    child: Container(
+                      width: 56,
+                      height: 56,
                       decoration: BoxDecoration(
-                        color: guideColor.withValues(alpha: 0.2),
-                        border: Border.all(color: guideColor, width: 1.5),
-                        borderRadius: BorderRadius.circular(20),
+                        shape: BoxShape.circle,
+                        color: guideColor.withValues(alpha: 0.25),
+                        border: Border.all(color: guideColor, width: 2),
                       ),
-                      child: Text(
-                        _getStatusText(_matchScore),
-                        style: TextStyle(
-                          color: guideColor,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
+                      child: const Icon(
+                        Icons.person,
+                        color: Colors.white,
+                        size: 30,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      current.description,
-                      style:
-                          const TextStyle(color: Colors.white60, fontSize: 12),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ),
 
-          // Bottom controls
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.88),
-                    Colors.transparent,
-                  ],
+              // 3. Composition guide overlay
+              IgnorePointer(
+                child: CustomPaint(
+                  painter: CompositionGuidePainter(
+                    template: current,
+                    color: guideColor,
+                  ),
                 ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Simulated match score slider
-                  Row(
+
+              // 4. Top status badge
+              SafeArea(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: guideColor.withValues(alpha: 0.2),
+                            border: Border.all(color: guideColor, width: 1.5),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            _getStatusText(_matchScore, current.id),
+                            style: TextStyle(
+                              color: guideColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          current.description,
+                          style: const TextStyle(
+                              color: Colors.white60, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              // 5. Bottom controls (slider removed; auto-scored by PoseMatcher)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.88),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
-                        'Match Score',
-                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      // Template selector chips
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(_templates.length, (idx) {
+                          final t = _templates[idx];
+                          final selected = idx == _selectedIndex;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: ChoiceChip(
+                              label: Text(t.name),
+                              selected: selected,
+                              onSelected: (_) {
+                                setState(() {
+                                  _selectedIndex = idx;
+                                  _recalculateScore();
+                                });
+                              },
+                              selectedColor: guideColor.withValues(alpha: 0.35),
+                              labelStyle: TextStyle(
+                                color: selected ? Colors.white : Colors.white70,
+                                fontWeight: selected
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          );
+                        }),
                       ),
-                      Expanded(
-                        child: Slider(
-                          value: _matchScore,
-                          activeColor: guideColor,
-                          onChanged: (v) => setState(() => _matchScore = v),
+                      const SizedBox(height: 16),
+                      // Shutter button
+                      GestureDetector(
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                current.id == 'rule_of_thirds'
+                                    ? 'Landscape photo captured.'
+                                    : _matchScore >= 0.8
+                                        ? 'Great framing (${(_matchScore * 100).round()}%)! Photo captured.'
+                                        : 'Captured manually (${(_matchScore * 100).round()}% match).',
+                              ),
+                              duration: const Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: guideColor, width: 4),
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: 56,
+                              height: 56,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  // Template selector chips
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(_templates.length, (idx) {
-                      final t = _templates[idx];
-                      final selected = idx == _selectedIndex;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: ChoiceChip(
-                          label: Text(t.name),
-                          selected: selected,
-                          onSelected: (_) {
-                            setState(() => _selectedIndex = idx);
-                          },
-                          selectedColor: guideColor.withValues(alpha: 0.35),
-                          labelStyle: TextStyle(
-                            color: selected ? Colors.white : Colors.white70,
-                            fontWeight:
-                                selected ? FontWeight.bold : FontWeight.normal,
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 14),
-                  // Shutter button
-                  GestureDetector(
-                    onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            _matchScore >= 0.8
-                                ? 'Great framing (${(_matchScore * 100).round()}%)! Photo captured.'
-                                : 'Captured manually (${(_matchScore * 100).round()}% match).',
-                          ),
-                          duration: const Duration(seconds: 1),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: guideColor, width: 4),
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: 56,
-                          height: 56,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
