@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+import '../models/guide_template.dart';
+
+class CompositionGuidePainter extends CustomPainter {
+  final GuideTemplate template;
+  final Color color;
+
+  CompositionGuidePainter({
+    required this.template,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    for (final shape in template.shapes) {
+      switch (shape.type) {
+        case 'head_shoulders':
+          final cx = ((shape.params['cx'] as num?) ?? 0.5) * size.width;
+          final cy = ((shape.params['cy'] as num?) ?? 0.45) * size.height;
+          final scale = ((shape.params['scale'] as num?) ?? 1.0).toDouble();
+          _drawHeadShoulders(canvas, size, cx, cy, scale, paint);
+          break;
+
+        case 'full_body':
+          final cx = ((shape.params['cx'] as num?) ?? 0.5) * size.width;
+          final cy = ((shape.params['cy'] as num?) ?? 0.5) * size.height;
+          final scale = ((shape.params['scale'] as num?) ?? 1.0).toDouble();
+          _drawFullBody(canvas, size, cx, cy, scale, paint);
+          break;
+
+        case 'line':
+          final p1 = Offset(
+            ((shape.params['x1'] as num?) ?? 0.0) * size.width,
+            ((shape.params['y1'] as num?) ?? 0.5) * size.height,
+          );
+          final p2 = Offset(
+            ((shape.params['x2'] as num?) ?? 1.0) * size.width,
+            ((shape.params['y2'] as num?) ?? 0.5) * size.height,
+          );
+          _drawDashedLine(canvas, p1, p2, paint, dashWidth: 6, dashSpace: 8);
+          break;
+
+        case 'grid_thirds':
+          for (int i = 1; i <= 2; i++) {
+            final x = size.width * (i / 3);
+            final y = size.height * (i / 3);
+            _drawDashedLine(
+                canvas, Offset(x, 0), Offset(x, size.height), paint);
+            _drawDashedLine(
+                canvas, Offset(0, y), Offset(size.width, y), paint);
+          }
+          break;
+      }
+    }
+  }
+
+  // Smooth head and shoulders dashed contour
+  void _drawHeadShoulders(Canvas canvas, Size size, double cx, double cy,
+      double scale, Paint paint) {
+    final unit = size.shortestSide * 0.14 * scale;
+
+    final headRect = Rect.fromCenter(
+      center: Offset(cx, cy - unit * 1.1),
+      width: unit * 1.45,
+      height: unit * 1.85,
+    );
+    _drawDashedPath(canvas, Path()..addOval(headRect), paint);
+
+    final shoulderPath = Path()
+      ..moveTo(cx - unit * 2.2, cy + unit * 2.1)
+      ..cubicTo(
+        cx - unit * 2.15,
+        cy + unit * 0.55,
+        cx - unit * 1.2,
+        cy + unit * 0.25,
+        cx - unit * 0.42,
+        cy - unit * 0.18,
+      )
+      ..moveTo(cx + unit * 2.2, cy + unit * 2.1)
+      ..cubicTo(
+        cx + unit * 2.15,
+        cy + unit * 0.55,
+        cx + unit * 1.2,
+        cy + unit * 0.25,
+        cx + unit * 0.42,
+        cy - unit * 0.18,
+      );
+    _drawDashedPath(canvas, shoulderPath, paint);
+  }
+
+  // Simplified full-body silhouette
+  void _drawFullBody(Canvas canvas, Size size, double cx, double cy,
+      double scale, Paint paint) {
+    final h = size.height * 0.58 * scale;
+    final top = cy - h * 0.5;
+    final w = size.shortestSide * 0.22 * scale;
+
+    final headRect = Rect.fromCenter(
+      center: Offset(cx, top + h * 0.08),
+      width: w * 0.56,
+      height: h * 0.12,
+    );
+    _drawDashedPath(canvas, Path()..addOval(headRect), paint);
+
+    final bodyPath = Path()
+      ..moveTo(cx - w * 0.65, top + h * 0.48)
+      ..quadraticBezierTo(
+          cx - w * 0.65, top + h * 0.20, cx - w * 0.22, top + h * 0.16)
+      ..moveTo(cx + w * 0.65, top + h * 0.48)
+      ..quadraticBezierTo(
+          cx + w * 0.65, top + h * 0.20, cx + w * 0.22, top + h * 0.16)
+      ..moveTo(cx - w * 0.32, top + h * 0.48)
+      ..lineTo(cx - w * 0.42, top + h * 0.96)
+      ..moveTo(cx + w * 0.32, top + h * 0.48)
+      ..lineTo(cx + w * 0.42, top + h * 0.96)
+      ..moveTo(cx - w * 0.32, top + h * 0.48)
+      ..quadraticBezierTo(cx, top + h * 0.52, cx + w * 0.32, top + h * 0.48);
+
+    _drawDashedPath(canvas, bodyPath, paint);
+  }
+
+  void _drawDashedPath(Canvas canvas, Path path, Paint paint,
+      {double dashWidth = 10, double dashSpace = 6}) {
+    for (final metric in path.computeMetrics()) {
+      double distance = 0;
+      while (distance < metric.length) {
+        final next = (distance + dashWidth).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dashWidth + dashSpace;
+      }
+    }
+  }
+
+  void _drawDashedLine(Canvas canvas, Offset p1, Offset p2, Paint paint,
+      {double dashWidth = 10, double dashSpace = 6}) {
+    final path = Path()
+      ..moveTo(p1.dx, p1.dy)
+      ..lineTo(p2.dx, p2.dy);
+    _drawDashedPath(canvas, path, paint,
+        dashWidth: dashWidth, dashSpace: dashSpace);
+  }
+
+  @override
+  bool shouldRepaint(covariant CompositionGuidePainter oldDelegate) {
+    return oldDelegate.template.id != template.id ||
+        oldDelegate.color != color;
+  }
+}
