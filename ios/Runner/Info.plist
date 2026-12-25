@@ -66,5 +66,12 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Framgo needs access to your camera for real-time composition guidance and taking photos.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Framgo needs permission to save captured photos to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Framgo needs access to your photo library to import reference photos for composition.</string>
+
 </dict>
 </plist>
